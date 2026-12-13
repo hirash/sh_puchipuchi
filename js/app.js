@@ -8,9 +8,9 @@
     { label: 'ド', c: '#ff5b6e', d: '#d93a52', pale: '#ffd3da' },
     { label: 'レ', c: '#ff9f43', d: '#e07b1c', pale: '#ffe4c9' },
     { label: 'ミ', c: '#ffd23b', d: '#e0aa10', pale: '#fff2bf' },
-    { label: 'ファ', c: '#5fd068', d: '#36a843', pale: '#d6f5d8' },
-    { label: 'ソ', c: '#3fc9e0', d: '#1d9fb5', pale: '#cff2f8' },
-    { label: 'ラ', c: '#4f8dff', d: '#2b63d9', pale: '#d5e3ff' },
+    { label: 'ファ', c: '#a6d93b', d: '#7fb51a', pale: '#ecf7cf' },
+    { label: 'ソ', c: '#5cd0ff', d: '#25a6e0', pale: '#d4f2ff' },
+    { label: 'ラ', c: '#3a6dff', d: '#2147c9', pale: '#d2ddff' },
     { label: 'シ', c: '#a66bff', d: '#7f43e0', pale: '#e8dcff' },
     { label: 'ド', c: '#ff7ac0', d: '#e04d9b', pale: '#ffd9ee' },
   ];
@@ -39,6 +39,7 @@
   const celebrate = $('celebrate');
   const rain = $('rain');
   const celebrateButtons = $('celebrate-buttons');
+  const bigPhotoImg = $('big-photo-img');
 
   $('version').textContent = 'ver ' + self.APP_VERSION + ' (' + self.APP_BUILD_DATE + ')';
 
@@ -54,6 +55,7 @@
   let dpr = 1;
   let finished = false;
   let rainTimer = null;
+  let finalTimer = null;
   const objectUrls = [];
 
   // ---------- 画面切り替え ----------
@@ -448,24 +450,31 @@
   }
 
   // ---------- かんせい！ ----------
+  // 写真がたくさん降ってくる → さいごに まんなかに大きな写真
+  const RAIN_TIME = 4500;
   function complete() {
-    celebrate.classList.remove('hidden');
+    celebrate.classList.remove('hidden', 'final');
     celebrateButtons.classList.remove('show');
+    bigPhotoImg.src = current.url;
     Sound.fanfare();
     const start = performance.now();
     let last = 0;
     const tick = (t) => {
       const elapsed = t - start;
-      // さいしょはたくさん、あとはゆっくり降らせつづける
-      const interval = elapsed < 6000 ? 110 : 450;
-      if (t - last > interval) {
+      const raining = elapsed < RAIN_TIME;
+      // さいしょは写真と星をたくさん、大きな写真が出たら星だけゆっくり
+      if (t - last > (raining ? 110 : 500)) {
         last = t;
-        spawnDrop(elapsed < 6000 ? 0.28 : 0.2);
+        spawnDrop(raining ? 0.45 : 0);
       }
       rainTimer = requestAnimationFrame(tick);
     };
     rainTimer = requestAnimationFrame(tick);
-    setTimeout(() => celebrateButtons.classList.add('show'), 2200);
+    finalTimer = setTimeout(() => {
+      celebrate.classList.add('final');
+      Sound.reveal();
+      finalTimer = setTimeout(() => celebrateButtons.classList.add('show'), 1300);
+    }, RAIN_TIME);
   }
 
   function spawnDrop(photoChance) {
@@ -508,7 +517,9 @@
   function stopCelebrate() {
     if (rainTimer) cancelAnimationFrame(rainTimer);
     rainTimer = null;
+    clearTimeout(finalTimer);
     celebrate.classList.add('hidden');
+    celebrate.classList.remove('final');
     celebrateButtons.classList.remove('show');
     rain.textContent = '';
   }

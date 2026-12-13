@@ -122,6 +122,15 @@
     }
   }
 
+  // 大きな写真が出るときの「キラリーン」
+  function reveal() {
+    unlock();
+    if (!ctx) return;
+    [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568, 2093].forEach((f, i) => {
+      tone(f, i * 0.07, 0.9, 0.12, 'sine');
+    });
+  }
+
   function twinkle() {
     unlock();
     if (!ctx) return;
@@ -129,5 +138,5 @@
     tone(f, 0, 0.5, 0.12, 'sine');
   }
 
-  self.Sound = { unlock, playNote, fanfare, twinkle };
+  self.Sound = { unlock, playNote, fanfare, reveal, twinkle };
 })();
