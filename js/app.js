@@ -56,6 +56,7 @@
   let finished = false;
   let rainTimer = null;
   let finalTimer = null;
+  let minR = 0, maxR = 1;  // その回のぷちぷちの大きさの範囲
   const objectUrls = [];
 
   // ---------- 画面切り替え ----------
@@ -273,6 +274,8 @@
     bubbles = generateBubbles(REF_W, refH, LEVEL_SCALE[level]);
     grid = buildGrid(REF_W, refH, bubbles);
     remaining = bubbles.length;
+    minR = Math.min(...bubbles.map((b) => b.r));
+    maxR = Math.max(...bubbles.map((b) => b.r));
     countEl.textContent = remaining;
 
     bubblesEl.textContent = '';
@@ -480,8 +483,8 @@
     remaining--;
     countEl.textContent = remaining;
 
-    const m = Math.min(REF_W, refH);
-    Sound.playNote(b.note, Math.min(1, b.r / (m * 0.14)));
+    // その回のいちばん小さいぷちぷち=0、いちばん大きいぷちぷち=1 として音の大きさを決める
+    Sound.playNote(b.note, (b.r - minR) / Math.max(1e-6, maxR - minR));
 
     b.el.classList.add('popping');
     setTimeout(() => b.el.remove(), 320);

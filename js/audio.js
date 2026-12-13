@@ -36,7 +36,11 @@
         ctx = new AC();
         master = ctx.createGain();
         master.gain.value = 0.7;
+        // 音割れ防止だけにする（強くかけると大小の音の差がなくなるため）
         const comp = ctx.createDynamicsCompressor();
+        comp.threshold.value = -6;
+        comp.knee.value = 6;
+        comp.ratio.value = 4;
         master.connect(comp);
         comp.connect(ctx.destination);
       }
@@ -115,7 +119,7 @@
   }
 
   // 「ぷちっ」というはじける音
-  function popNoise(when) {
+  function popNoise(when, vol) {
     if (!ctx) return;
     const t = ctx.currentTime + (when || 0);
     const len = Math.floor(ctx.sampleRate * 0.05);
@@ -129,7 +133,7 @@
     f.frequency.value = 1800;
     f.Q.value = 0.8;
     const g = ctx.createGain();
-    g.gain.value = 0.5;
+    g.gain.value = vol === undefined ? 0.5 : vol;
     src.connect(f); f.connect(g); g.connect(master);
     src.start(t);
   }
@@ -137,10 +141,12 @@
   function playNote(index, size) {
     unlock();
     if (!ctx) return;
-    popNoise(0);
-    // 大きいボタンは少し大きな音
-    const vol = 0.25 + 0.2 * (size || 0.5);
-    tone(NOTE_FREQ[index % 8], 0.005, 0.9, vol, 'triangle');
+    // size: 0（いちばん小さい）〜 1（いちばん大きい）
+    // 大きいぷちぷちは大きな音で長くひびく、小さいぷちぷちは小さな音で短く
+    const t = Math.max(0, Math.min(1, size === undefined ? 0.5 : size));
+    const vol = 0.08 * Math.pow(0.6 / 0.08, t);   // 0.08 〜 0.6（耳で感じる大きさが均等に変わるように）
+    popNoise(0, 0.1 + 0.6 * t);
+    tone(NOTE_FREQ[index % 8], 0.005, 0.5 + 0.9 * t, vol, 'triangle');
   }
 
   // ラッパっぽい音
