@@ -59,8 +59,9 @@
   const objectUrls = [];
 
   // ---------- 画面切り替え ----------
+  const screenSettings = $('screen-settings');
   function show(screen) {
-    for (const s of [screenSelect, screenGame]) s.classList.toggle('active', s === screen);
+    for (const s of [screenSelect, screenGame, screenSettings]) s.classList.toggle('active', s === screen);
   }
 
   // ---------- 写真えらび ----------
@@ -72,7 +73,7 @@
     });
   });
 
-  function makeThumb(url, name, onDelete) {
+  function makeThumb(url, name) {
     const el = document.createElement('button');
     el.className = 'thumb';
     const img = document.createElement('img');
@@ -85,21 +86,10 @@
       n.textContent = name;
       el.appendChild(n);
     }
-    el.addEventListener('click', (e) => {
-      if (e.target.classList.contains('del')) return;
+    el.addEventListener('click', () => {
       Sound.unlock();
       startGame(url);
     });
-    if (onDelete) {
-      const del = document.createElement('span');
-      del.className = 'del';
-      del.textContent = '×';
-      del.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (confirm('この しゃしんを けしますか？')) onDelete();
-      });
-      el.appendChild(del);
-    }
     return el;
   }
 
@@ -112,10 +102,7 @@
     for (const p of saved) {
       const url = URL.createObjectURL(p.blob);
       objectUrls.push(url);
-      gallery.appendChild(makeThumb(url, '', async () => {
-        await PhotoStore.remove(p.id);
-        renderGallery();
-      }));
+      gallery.appendChild(makeThumb(url, ''));
     }
     for (const s of SAMPLE_IMAGES) gallery.appendChild(makeThumb(s.url, s.name));
   }
@@ -136,6 +123,95 @@
       alert('しゃしんを ひらけませんでした');
     }
   });
+
+  // ---------- せってい（写真の追加・まとめて削除） ----------
+  const manageGrid = $('manage-grid');
+  const settingsFile = $('settings-file');
+  const btnSelectAll = $('btn-select-all');
+  const btnDelete = $('btn-delete-selected');
+  const photoNote = $('photo-note');
+  const selected = new Set();
+  const manageUrls = [];
+  let managed = [];
+
+  $('settings-version').textContent = 'ver ' + self.APP_VERSION + '（' + self.APP_BUILD_DATE + '）';
+
+  function updateSelectionUi() {
+    btnDelete.disabled = selected.size === 0;
+    btnDelete.textContent = selected.size ? `えらんだ ${selected.size}まいを けす` : 'えらんだ しゃしんを けす';
+    const all = managed.length > 0 && selected.size === managed.length;
+    btnSelectAll.textContent = all ? 'えらぶのを やめる' : 'ぜんぶ えらぶ';
+    btnSelectAll.disabled = managed.length === 0;
+    photoNote.textContent = managed.length
+      ? `ほぞんした しゃしん: ${managed.length}まい（さいだい ${PhotoStore.MAX_PHOTOS}まい）。しゃしんを タッチして えらび、「けす」を おしてね。`
+      : 'ほぞんした しゃしんは ありません。「＋ しゃしんを ついか」から いれてね。';
+  }
+
+  async function renderManage() {
+    manageGrid.textContent = '';
+    while (manageUrls.length) URL.revokeObjectURL(manageUrls.pop());
+    managed = await PhotoStore.list();
+    for (const id of [...selected]) if (!managed.some((p) => p.id === id)) selected.delete(id);
+    for (const p of managed) {
+      const url = URL.createObjectURL(p.blob);
+      manageUrls.push(url);
+      const el = document.createElement('button');
+      el.className = 'manage-item' + (selected.has(p.id) ? ' selected' : '');
+      const img = document.createElement('img');
+      img.src = url;
+      img.alt = '';
+      const check = document.createElement('span');
+      check.className = 'check';
+      el.append(img, check);
+      el.addEventListener('click', () => {
+        if (selected.has(p.id)) selected.delete(p.id); else selected.add(p.id);
+        el.classList.toggle('selected', selected.has(p.id));
+        updateSelectionUi();
+      });
+      manageGrid.appendChild(el);
+    }
+    updateSelectionUi();
+  }
+
+  function openSettings() {
+    selected.clear();
+    show(screenSettings);
+    renderManage();
+  }
+
+  btnSelectAll.addEventListener('click', () => {
+    if (selected.size === managed.length) selected.clear();
+    else managed.forEach((p) => selected.add(p.id));
+    manageGrid.querySelectorAll('.manage-item').forEach((el, i) => {
+      el.classList.toggle('selected', selected.has(managed[i].id));
+    });
+    updateSelectionUi();
+  });
+
+  btnDelete.addEventListener('click', async () => {
+    if (!selected.size) return;
+    if (!confirm(`えらんだ ${selected.size}まいの しゃしんを けしますか？`)) return;
+    for (const id of selected) await PhotoStore.remove(id);
+    selected.clear();
+    await renderManage();
+    renderGallery();
+  });
+
+  settingsFile.addEventListener('change', async () => {
+    const files = [...(settingsFile.files || [])];
+    settingsFile.value = '';
+    if (!files.length) return;
+    let failed = 0;
+    for (const f of files) {
+      try { await PhotoStore.add(await shrinkImage(f, 2048)); } catch (e) { failed++; }
+    }
+    if (failed) alert(`${failed}まいの しゃしんを ひらけませんでした`);
+    await renderManage();
+    renderGallery();
+  });
+
+  $('btn-settings').addEventListener('click', openSettings);
+  $('btn-settings-back').addEventListener('click', () => show(screenSelect));
 
   // 大きすぎる写真は縮めて保存する
   function shrinkImage(file, maxSide) {

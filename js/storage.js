@@ -2,7 +2,7 @@
 (function () {
   const DB_NAME = 'puchipuchi';
   const STORE = 'photos';
-  const MAX_PHOTOS = 12;
+  const MAX_PHOTOS = 40;
 
   function open() {
     return new Promise((resolve, reject) => {
@@ -49,5 +49,5 @@
     try { await tx('readwrite', (s) => s.delete(id)); } catch (e) { /* noop */ }
   }
 
-  self.PhotoStore = { list, add, remove };
+  self.PhotoStore = { list, add, remove, MAX_PHOTOS };
 })();

@@ -17,6 +17,7 @@
 <body>
   <!-- タイトル／写真えらび -->
   <section id="screen-select" class="screen active">
+    <button id="btn-settings" class="round-btn settings-btn" aria-label="せってい">⚙️</button>
     <h1 class="title">
       <span style="--c:#ff5b8a">ぷ</span><span style="--c:#ff9f43">ち</span><span style="--c:#ffc93b">ぷ</span><span style="--c:#4cc76a">ち</span><span style="--c:#4fb3ff">ゲ</span><span style="--c:#a66bff">ー</span><span style="--c:#ff5b8a">ム</span>
     </h1>
@@ -34,6 +35,31 @@
         <span class="add-icon">📷</span>
         <span class="thumb-name">しゃしんを<br>えらぶ</span>
       </label>
+    </div>
+  </section>
+
+  <!-- せってい（おうちの人むけ） -->
+  <section id="screen-settings" class="screen">
+    <div class="topbar">
+      <button id="btn-settings-back" class="round-btn" aria-label="もどる">↩︎</button>
+      <div class="counter">せってい</div>
+      <div class="topbar-space"></div>
+    </div>
+    <div class="settings-body">
+      <h2 class="settings-h">しゃしん</h2>
+      <div class="settings-actions">
+        <label class="pill add">
+          ＋ しゃしんを ついか
+          <input id="settings-file" type="file" accept="image/*" multiple>
+        </label>
+        <button id="btn-select-all" class="pill">ぜんぶ えらぶ</button>
+        <button id="btn-delete-selected" class="pill danger" disabled>えらんだ しゃしんを けす</button>
+      </div>
+      <p id="photo-note" class="note"></p>
+      <div id="manage-grid" class="manage-grid"></div>
+
+      <h2 class="settings-h">バージョン</h2>
+      <p id="settings-version" class="note"></p>
     </div>
   </section>
 
