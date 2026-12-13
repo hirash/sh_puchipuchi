@@ -210,7 +210,21 @@
     renderGallery();
   });
 
-  $('btn-settings').addEventListener('click', openSettings);
+  // 音のテスト（ドレミファソ を順番に鳴らし、音の状態を表示）
+  const soundStatusEl = $('sound-status');
+  function showSoundStatus() {
+    const st = Sound.status();
+    soundStatusEl.textContent =
+      `状態: ${st.state} / ${st.sampleRate}Hz / audioSession: ${st.audioSession} / 無音audio: ${st.silentAudio}` +
+      (st.error ? ` / エラー: ${st.error}` : '');
+  }
+  $('btn-sound-test').addEventListener('click', () => {
+    Sound.unlock();
+    [0, 1, 2, 3, 4].forEach((n, i) => setTimeout(() => Sound.playNote(n, 0.8), i * 250));
+    setTimeout(showSoundStatus, 400);
+  });
+
+  $('btn-settings').addEventListener('click', () => { openSettings(); showSoundStatus(); });
   $('btn-settings-back').addEventListener('click', () => show(screenSelect));
 
   // 大きすぎる写真は縮めて保存する

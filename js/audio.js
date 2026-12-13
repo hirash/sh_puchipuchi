@@ -6,20 +6,85 @@
   // ド レ ミ ファ ソ ラ シ ド
   const NOTE_FREQ = [261.63, 293.66, 329.63, 349.23, 392.0, 440.0, 493.88, 523.25];
 
+  // 無音のWAV（iPadOS 16以前で、マナーモードでもWeb Audioを鳴らすための裏ワザ用）
+  function silentWavUrl() {
+    const rate = 8000, n = 800; // 0.1秒
+    const buf = new Uint8Array(44 + n);
+    const dv = new DataView(buf.buffer);
+    const str = (o, t) => { for (let i = 0; i < t.length; i++) buf[o + i] = t.charCodeAt(i); };
+    str(0, 'RIFF'); dv.setUint32(4, 36 + n, true); str(8, 'WAVE');
+    str(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, rate, true); dv.setUint32(28, rate, true); dv.setUint16(32, 1, true); dv.setUint16(34, 8, true);
+    str(36, 'data'); dv.setUint32(40, n, true);
+    buf.fill(128, 44);
+    let bin = '';
+    for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+    return 'data:audio/wav;base64,' + btoa(bin);
+  }
+
+  let silentEl = null;
+  let lastError = '';
+
+  // 画面を触ったときに呼ぶ。音の準備と、止まってしまった音の再開をする
   function unlock() {
-    if (!ctx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      // iPad のマナースイッチがONでも鳴るようにする（iOS 17以降）
-      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* noop */ }
-      ctx = new AC();
-      master = ctx.createGain();
-      master.gain.value = 0.7;
-      const comp = ctx.createDynamicsCompressor();
-      master.connect(comp);
-      comp.connect(ctx.destination);
+    try {
+      if (!ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) { lastError = 'AudioContext なし'; return; }
+        // iPadOS 17以降: マナーモードでも鳴るようにする
+        try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* noop */ }
+        ctx = new AC();
+        master = ctx.createGain();
+        master.gain.value = 0.7;
+        const comp = ctx.createDynamicsCompressor();
+        master.connect(comp);
+        comp.connect(ctx.destination);
+      }
+      // iPad では 'suspended' のほかに 'interrupted'（他のアプリ・画面ロックのあと）になることがある
+      if (ctx.state !== 'running') {
+        const r = ctx.resume();
+        if (r && r.catch) r.catch((e) => { lastError = String(e && e.message || e); });
+      }
+      // 古いiOS向け: 触った瞬間に無音を1回鳴らすと音が出るようになる
+      const b = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = b;
+      src.connect(ctx.destination);
+      src.start(0);
+      // iPadOS 16以前: 無音の <audio> を流しておくと、マナーモードでも Web Audio が鳴る
+      if (!navigator.audioSession && !silentEl) {
+        silentEl = document.createElement('audio');
+        silentEl.setAttribute('x-webkit-airplay', 'deny');
+        silentEl.preload = 'auto';
+        silentEl.loop = true;
+        silentEl.src = silentWavUrl();
+        const p = silentEl.play();
+        if (p && p.catch) p.catch(() => { silentEl = null; });
+      }
+    } catch (e) {
+      lastError = String(e && e.message || e);
     }
-    if (ctx.state === 'suspended') ctx.resume();
+  }
+
+  // 指をはなした瞬間（iPadが「ユーザー操作」とみなすタイミング）に毎回再開をこころみる
+  ['touchend', 'pointerup', 'click', 'keydown'].forEach((ev) => {
+    document.addEventListener(ev, () => { if (!ctx || ctx.state !== 'running') unlock(); }, { capture: true, passive: true });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && ctx && ctx.state !== 'running') {
+      const r = ctx.resume();
+      if (r && r.catch) r.catch(() => {});
+    }
+  });
+
+  function status() {
+    return {
+      state: ctx ? ctx.state : 'まだ',
+      sampleRate: ctx ? ctx.sampleRate : 0,
+      audioSession: navigator.audioSession ? navigator.audioSession.type : '未対応',
+      silentAudio: silentEl ? (silentEl.paused ? '停止' : '再生中') : 'なし',
+      error: lastError,
+    };
   }
 
   // ベル／オルゴールっぽい音
@@ -138,5 +203,5 @@
     tone(f, 0, 0.5, 0.12, 'sine');
   }
 
-  self.Sound = { unlock, playNote, fanfare, reveal, twinkle };
+  self.Sound = { unlock, playNote, fanfare, reveal, twinkle, status };
 })();
