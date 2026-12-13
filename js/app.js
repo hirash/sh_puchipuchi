@@ -16,9 +16,14 @@
   ];
   // 白鍵の番号（ド(C4)=0 … ド(C5)=7, レ(D5)=8 …）→ 色・ラベル。高いオクターブは「high」（上に・）
   function noteInfo(i) {
-    if (i >= 0 && i <= 7) return NOTES[i];
-    if (i > 7) return Object.assign({ high: true }, NOTES[((i - 7) % 7) || 7]);
-    return Object.assign({ low: true }, NOTES[((i % 7) + 7) % 7]);
+    const base = Math.floor(i);
+    let info;
+    if (base >= 0 && base <= 7) info = NOTES[base];
+    else if (base > 7) info = Object.assign({ high: true }, NOTES[((base - 7) % 7) || 7]);
+    else info = Object.assign({ low: true }, NOTES[((base % 7) + 7) % 7]);
+    // シャープ（x.5）は ラベルに ♯ をつける
+    if (i !== base) info = Object.assign({}, info, { label: info.label + '♯', sharp: true });
+    return info;
   }
   // ぷちぷちの大きさ（数の少なさ）: すこし / ふつう / いっぱい
   const LEVEL_SCALE = [1.45, 1.0, 0.74];
@@ -370,6 +375,7 @@
       el.style.setProperty('--delay', (-Math.random() * 2.6).toFixed(2) + 's');
       el.textContent = n.label;
       if (n.high) el.classList.add('high');
+      if (n.low) el.classList.add('low');
       b.el = el;
       bubblesEl.appendChild(el);
     }
@@ -416,7 +422,7 @@
       if (n.phraseStart && i > 0) x += 22;
       const info = noteInfo(n.idx);
       const el = document.createElement('div');
-      el.className = 'score-note' + (info.high ? ' high' : '');
+      el.className = 'score-note' + (info.high ? ' high' : '') + (info.low ? ' low' : '');
       el.style.setProperty('--c', info.c);
       el.style.setProperty('--d', info.d);
       el.textContent = info.label;
@@ -541,7 +547,8 @@
       s.left = (b.x - b.r) * scale + 'px';
       s.top = (b.y - b.r) * scale + 'px';
       s.width = s.height = d + 'px';
-      s.fontSize = Math.max(12, d * (noteInfo(b.note).label.length > 1 ? 0.3 : 0.4)) + 'px';
+      const len = noteInfo(b.note).label.length;
+      s.fontSize = Math.max(11, d * (len > 2 ? 0.24 : len > 1 ? 0.3 : 0.4)) + 'px';
     }
 
     dpr = Math.min(window.devicePixelRatio || 1, 2);

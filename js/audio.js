@@ -5,9 +5,11 @@
 
   // 白鍵の番号（ド(C4)=0, レ=1 … ド(C5)=7, レ(D5)=8 …）→ 周波数
   const SEMI = [0, 2, 4, 5, 7, 9, 11];
+  // シャープは x.5（F#4 = 3.5）
   function noteFreq(index) {
-    const oct = Math.floor(index / 7);
-    const semi = SEMI[((index % 7) + 7) % 7] + oct * 12;
+    const base = Math.floor(index);
+    const oct = Math.floor(base / 7);
+    const semi = SEMI[((base % 7) + 7) % 7] + oct * 12 + (index !== base ? 1 : 0);
     return 261.63 * Math.pow(2, semi / 12);
   }
 
