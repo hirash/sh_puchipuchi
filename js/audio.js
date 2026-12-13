@@ -144,9 +144,9 @@
     // size: 0（いちばん小さい）〜 1（いちばん大きい）
     // 大きいぷちぷちは大きな音で長くひびく、小さいぷちぷちは小さな音で短く
     const t = Math.max(0, Math.min(1, size === undefined ? 0.5 : size));
-    const vol = 0.08 * Math.pow(0.6 / 0.08, t);   // 0.08 〜 0.6（耳で感じる大きさが均等に変わるように）
-    popNoise(0, 0.1 + 0.6 * t);
-    tone(NOTE_FREQ[index % 8], 0.005, 0.5 + 0.9 * t, vol, 'triangle');
+    const vol = 0.2 * Math.pow(0.6 / 0.2, t);   // 0.2 〜 0.6（耳で感じる大きさが均等に変わるように）
+    popNoise(0, 0.25 + 0.45 * t);
+    tone(NOTE_FREQ[index % 8], 0.005, 0.6 + 0.8 * t, vol, 'triangle');
   }
 
   // ラッパっぽい音
