@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="ぷちぷち">
+  <meta name="theme-color" content="#ffb3d1">
+  <title>ぷちぷちゲーム</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- タイトル／写真えらび -->
+  <section id="screen-select" class="screen active">
+    <h1 class="title">
+      <span style="--c:#ff5b8a">ぷ</span><span style="--c:#ff9f43">ち</span><span style="--c:#ffc93b">ぷ</span><span style="--c:#4cc76a">ち</span><span style="--c:#4fb3ff">ゲ</span><span style="--c:#a66bff">ー</span><span style="--c:#ff5b8a">ム</span>
+    </h1>
+    <p class="subtitle">しゃしんを えらんでね</p>
+
+    <div class="level-row" role="radiogroup" aria-label="ぷちぷちの かず">
+      <button class="level" data-level="0">すこし</button>
+      <button class="level selected" data-level="1">ふつう</button>
+      <button class="level" data-level="2">いっぱい</button>
+    </div>
+
+    <div id="gallery" class="gallery">
+      <label class="thumb add-photo">
+        <input id="file-input" type="file" accept="image/*">
+        <span class="add-icon">📷</span>
+        <span class="thumb-name">しゃしんを<br>えらぶ</span>
+      </label>
+    </div>
+  </section>
+
+  <!-- ゲーム画面 -->
+  <section id="screen-game" class="screen">
+    <div class="topbar">
+      <button id="btn-home" class="round-btn" aria-label="もどる">🏠</button>
+      <div id="counter" class="counter">のこり <b id="count">0</b></div>
+      <div class="topbar-space"></div>
+    </div>
+    <div id="stage-wrap" class="stage-wrap">
+      <div id="stage" class="stage">
+        <img id="photo" class="photo" alt="">
+        <canvas id="cover" class="cover"></canvas>
+        <div id="bubbles" class="bubbles"></div>
+        <div id="fx" class="fx"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- かんせい！ -->
+  <div id="celebrate" class="celebrate hidden">
+    <div id="rain" class="rain"></div>
+    <div class="celebrate-text">かんせい！</div>
+    <div id="celebrate-buttons" class="celebrate-buttons">
+      <button id="btn-again" class="big-btn">もういっかい</button>
+      <button id="btn-other" class="big-btn other">ほかの しゃしん</button>
+    </div>
+  </div>
+
+  <div id="version" class="version"></div>
+
+  <script src="js/version.js"></script>
+  <script src="js/samples.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

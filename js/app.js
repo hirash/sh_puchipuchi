@@ -1,0 +1,535 @@
+// ぷちぷちゲーム 本体
+(function () {
+  'use strict';
+
+  // ---------- 設定 ----------
+  // ド レ ミ ファ ソ ラ シ ド（色・ラベル）
+  const NOTES = [
+    { label: 'ド', c: '#ff5b6e', d: '#d93a52', pale: '#ffd3da' },
+    { label: 'レ', c: '#ff9f43', d: '#e07b1c', pale: '#ffe4c9' },
+    { label: 'ミ', c: '#ffd23b', d: '#e0aa10', pale: '#fff2bf' },
+    { label: 'ファ', c: '#5fd068', d: '#36a843', pale: '#d6f5d8' },
+    { label: 'ソ', c: '#3fc9e0', d: '#1d9fb5', pale: '#cff2f8' },
+    { label: 'ラ', c: '#4f8dff', d: '#2b63d9', pale: '#d5e3ff' },
+    { label: 'シ', c: '#a66bff', d: '#7f43e0', pale: '#e8dcff' },
+    { label: 'ド', c: '#ff7ac0', d: '#e04d9b', pale: '#ffd9ee' },
+  ];
+  // ぷちぷちの大きさ（数の少なさ）: すこし / ふつう / いっぱい
+  const LEVEL_SCALE = [1.45, 1.0, 0.74];
+  // はじけた時に写真の一部がうごく確率
+  const MOVE_CHANCE = 0.3;
+  const MOVES = ['spin', 'boing', 'wiggle', 'jump'];
+  const SPARKS = ['✨', '⭐', '💖', '🌟', '💫'];
+  const RAIN_EMOJI = ['⭐', '🌟', '💖', '💕', '🌸', '🎀', '✨', '🦄', '🍓', '🌈', '🍭', '🎵', '🧁', '💎', '🫧'];
+  const REF_W = 1000; // ぷちぷちの配置を計算する基準の幅
+
+  // ---------- 要素 ----------
+  const $ = (id) => document.getElementById(id);
+  const screenSelect = $('screen-select');
+  const screenGame = $('screen-game');
+  const gallery = $('gallery');
+  const fileInput = $('file-input');
+  const stageWrap = $('stage-wrap');
+  const stage = $('stage');
+  const photoEl = $('photo');
+  const cover = $('cover');
+  const bubblesEl = $('bubbles');
+  const fxEl = $('fx');
+  const countEl = $('count');
+  const celebrate = $('celebrate');
+  const rain = $('rain');
+  const celebrateButtons = $('celebrate-buttons');
+
+  $('version').textContent = 'ver ' + self.APP_VERSION + ' (' + self.APP_BUILD_DATE + ')';
+
+  // ---------- 状態 ----------
+  let level = 1;
+  let current = null;        // { url, img }
+  let bubbles = [];          // { x, y, r, note, popped, el }
+  let remaining = 0;
+  let refH = 0;              // 基準空間の高さ
+  let grid = null;           // { cs, gw, gh, owner: Int16Array, byBubble: Array<number[]> }
+  let scale = 1;             // 基準空間 → 画面px
+  let stageW = 0, stageH = 0;
+  let dpr = 1;
+  let finished = false;
+  let rainTimer = null;
+  const objectUrls = [];
+
+  // ---------- 画面切り替え ----------
+  function show(screen) {
+    for (const s of [screenSelect, screenGame]) s.classList.toggle('active', s === screen);
+  }
+
+  // ---------- 写真えらび ----------
+  document.querySelectorAll('.level').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      Sound.playNote(Number(btn.dataset.level) * 2, 0.5);
+      level = Number(btn.dataset.level);
+      document.querySelectorAll('.level').forEach((b) => b.classList.toggle('selected', b === btn));
+    });
+  });
+
+  function makeThumb(url, name, onDelete) {
+    const el = document.createElement('button');
+    el.className = 'thumb';
+    const img = document.createElement('img');
+    img.src = url;
+    img.alt = name || '';
+    el.appendChild(img);
+    if (name) {
+      const n = document.createElement('span');
+      n.className = 'thumb-name';
+      n.textContent = name;
+      el.appendChild(n);
+    }
+    el.addEventListener('click', (e) => {
+      if (e.target.classList.contains('del')) return;
+      Sound.unlock();
+      startGame(url);
+    });
+    if (onDelete) {
+      const del = document.createElement('span');
+      del.className = 'del';
+      del.textContent = '×';
+      del.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (confirm('この しゃしんを けしますか？')) onDelete();
+      });
+      el.appendChild(del);
+    }
+    return el;
+  }
+
+  async function renderGallery() {
+    // 「しゃしんをえらぶ」以外を消して作りなおす
+    gallery.querySelectorAll('.thumb:not(.add-photo)').forEach((el) => el.remove());
+    while (objectUrls.length) URL.revokeObjectURL(objectUrls.pop());
+
+    const saved = await PhotoStore.list();
+    for (const p of saved) {
+      const url = URL.createObjectURL(p.blob);
+      objectUrls.push(url);
+      gallery.appendChild(makeThumb(url, '', async () => {
+        await PhotoStore.remove(p.id);
+        renderGallery();
+      }));
+    }
+    for (const s of SAMPLE_IMAGES) gallery.appendChild(makeThumb(s.url, s.name));
+  }
+
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files && fileInput.files[0];
+    fileInput.value = '';
+    if (!file) return;
+    Sound.unlock();
+    try {
+      const blob = await shrinkImage(file, 2048);
+      await PhotoStore.add(blob);
+      await renderGallery();
+      const url = URL.createObjectURL(blob);
+      objectUrls.push(url);
+      startGame(url);
+    } catch (e) {
+      alert('しゃしんを ひらけませんでした');
+    }
+  });
+
+  // 大きすぎる写真は縮めて保存する
+  function shrinkImage(file, maxSide) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        const w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(url);
+        c.toBlob((b) => (b ? resolve(b) : reject(new Error('toBlob'))), 'image/jpeg', 0.88);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('load')); };
+      img.src = url;
+    });
+  }
+
+  function loadImage(url) {
+    return new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = url;
+    });
+  }
+
+  // ---------- ゲーム開始 ----------
+  async function startGame(url) {
+    let img;
+    try { img = await loadImage(url); } catch (e) { alert('しゃしんを ひらけませんでした'); return; }
+    current = { url, img };
+    photoEl.src = url;
+    show(screenGame);
+    newRound();
+  }
+
+  function newRound() {
+    stopCelebrate();
+    finished = false;
+    const aspect = current.img.naturalWidth / current.img.naturalHeight;
+    refH = REF_W / aspect;
+    bubbles = generateBubbles(REF_W, refH, LEVEL_SCALE[level]);
+    grid = buildGrid(REF_W, refH, bubbles);
+    remaining = bubbles.length;
+    countEl.textContent = remaining;
+
+    bubblesEl.textContent = '';
+    fxEl.textContent = '';
+    for (const b of bubbles) {
+      const el = document.createElement('div');
+      el.className = 'bubble';
+      const n = NOTES[b.note];
+      el.style.setProperty('--c', n.c);
+      el.style.setProperty('--d', n.d);
+      el.style.setProperty('--delay', (-Math.random() * 2.6).toFixed(2) + 's');
+      el.textContent = n.label;
+      b.el = el;
+      bubblesEl.appendChild(el);
+    }
+    layout();
+  }
+
+  // ぷちぷちを重ならないように並べる（大きい順）
+  function generateBubbles(W, H, k) {
+    const m = Math.min(W, H);
+    const gap = m * 0.012;
+    const list = [];
+    const phases = [
+      { min: 0.10, max: 0.14, tries: 250 },
+      { min: 0.07, max: 0.10, tries: 600 },
+      { min: 0.045, max: 0.07, tries: 2500 },
+    ];
+    for (const ph of phases) {
+      for (let i = 0; i < ph.tries && list.length < 150; i++) {
+        const r = m * k * (ph.min + Math.random() * (ph.max - ph.min));
+        if (W < 2 * (r + gap) || H < 2 * (r + gap)) continue;
+        const x = r + gap + Math.random() * (W - 2 * (r + gap));
+        const y = r + gap + Math.random() * (H - 2 * (r + gap));
+        let ok = true;
+        for (const o of list) {
+          const dx = o.x - x, dy = o.y - y, rr = o.r + r + gap;
+          if (dx * dx + dy * dy < rr * rr) { ok = false; break; }
+        }
+        if (ok) list.push({ x, y, r, popped: false });
+      }
+    }
+    // 音（色）を割りあてる。となり同士がなるべく同じ色にならないように
+    for (const b of list) {
+      const near = new Set();
+      for (const o of list) {
+        if (o === b || o.note === undefined) continue;
+        const d = Math.hypot(o.x - b.x, o.y - b.y);
+        if (d < (o.r + b.r) * 1.6) near.add(o.note);
+      }
+      const choices = [0, 1, 2, 3, 4, 5, 6, 7].filter((n) => !near.has(n));
+      const pool = choices.length ? choices : [0, 1, 2, 3, 4, 5, 6, 7];
+      b.note = pool[Math.floor(Math.random() * pool.length)];
+    }
+    return list;
+  }
+
+  // 写真を小さなマスに分けて、どのマスをどのぷちぷちが隠すか決める
+  // （全部はじけると写真が全部見えるようにするため）
+  function buildGrid(W, H, list) {
+    const m = Math.min(W, H);
+    const cs = m / 170;
+    const gw = Math.ceil(W / cs), gh = Math.ceil(H / cs);
+    const owner = new Int16Array(gw * gh);
+    const byBubble = list.map(() => []);
+    for (let gy = 0; gy < gh; gy++) {
+      const cy = (gy + 0.5) * cs;
+      for (let gx = 0; gx < gw; gx++) {
+        const cx = (gx + 0.5) * cs;
+        let best = 0, bestV = Infinity;
+        for (let i = 0; i < list.length; i++) {
+          const b = list[i];
+          const v = Math.hypot(b.x - cx, b.y - cy) / b.r;
+          if (v < bestV) { bestV = v; best = i; }
+        }
+        const idx = gy * gw + gx;
+        owner[idx] = best;
+        byBubble[best].push(idx);
+      }
+    }
+    return { cs, gw, gh, owner, byBubble };
+  }
+
+  // ---------- 配置（画面サイズに合わせる） ----------
+  function layout() {
+    if (!current) return;
+    const cs = getComputedStyle(stageWrap);
+    const availW = stageWrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 16;
+    const availH = stageWrap.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 16;
+    const aspect = REF_W / refH;
+    let w = availW, h = w / aspect;
+    if (h > availH) { h = availH; w = h * aspect; }
+    stageW = Math.max(1, Math.floor(w));
+    stageH = Math.max(1, Math.floor(h));
+    stage.style.width = stageW + 'px';
+    stage.style.height = stageH + 'px';
+    scale = stageW / REF_W;
+
+    for (const b of bubbles) {
+      const s = b.el.style;
+      const d = b.r * 2 * scale;
+      s.left = (b.x - b.r) * scale + 'px';
+      s.top = (b.y - b.r) * scale + 'px';
+      s.width = s.height = d + 'px';
+      s.fontSize = Math.max(12, d * (NOTES[b.note].label.length > 1 ? 0.3 : 0.4)) + 'px';
+    }
+
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cover.width = Math.round(stageW * dpr);
+    cover.height = Math.round(stageH * dpr);
+    drawCover();
+  }
+
+  // マスの端をピクセル単位でそろえる（すき間ができないように）
+  function cellRect(idx) {
+    const gx = idx % grid.gw, gy = (idx / grid.gw) | 0;
+    const k = grid.cs * scale * dpr;
+    const x0 = Math.floor(gx * k), x1 = Math.floor((gx + 1) * k);
+    const y0 = Math.floor(gy * k), y1 = Math.floor((gy + 1) * k);
+    return [x0, y0, x1 - x0, y1 - y0];
+  }
+
+  function drawCover() {
+    const ctx = cover.getContext('2d');
+    ctx.clearRect(0, 0, cover.width, cover.height);
+    for (let i = 0; i < bubbles.length; i++) {
+      const b = bubbles[i];
+      if (b.popped) continue;
+      ctx.fillStyle = NOTES[b.note].pale;
+      for (const idx of grid.byBubble[i]) {
+        const [x, y, w, h] = cellRect(idx);
+        ctx.fillRect(x, y, w, h);
+      }
+    }
+  }
+
+  function clearCover(i) {
+    const ctx = cover.getContext('2d');
+    for (const idx of grid.byBubble[i]) {
+      const [x, y, w, h] = cellRect(idx);
+      ctx.clearRect(x, y, w, h);
+    }
+  }
+
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { if (screenGame.classList.contains('active')) layout(); }, 120);
+  });
+
+  // ---------- タッチ ----------
+  const pointers = new Map(); // pointerId -> 最後の位置（基準空間）
+
+  function toRef(e) {
+    const rect = stage.getBoundingClientRect();
+    return { x: (e.clientX - rect.left) / scale, y: (e.clientY - rect.top) / scale };
+  }
+
+  function hitAt(p, slack) {
+    for (let i = 0; i < bubbles.length; i++) {
+      const b = bubbles[i];
+      if (b.popped) continue;
+      const dx = b.x - p.x, dy = b.y - p.y, rr = b.r * slack;
+      if (dx * dx + dy * dy <= rr * rr) pop(i);
+    }
+  }
+
+  stage.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    Sound.unlock();
+    if (finished) return;
+    try { stage.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+    const p = toRef(e);
+    pointers.set(e.pointerId, p);
+    hitAt(p, 1.08);
+  });
+
+  stage.addEventListener('pointermove', (e) => {
+    if (!pointers.has(e.pointerId) || finished) return;
+    const p = toRef(e);
+    const last = pointers.get(e.pointerId);
+    // 指をすばやく動かしても取りこぼさないように、間を細かくしらべる
+    const dist = Math.hypot(p.x - last.x, p.y - last.y);
+    const step = Math.min(REF_W, refH) * 0.02;
+    const n = Math.max(1, Math.ceil(dist / step));
+    for (let k = 1; k <= n; k++) {
+      hitAt({ x: last.x + (p.x - last.x) * k / n, y: last.y + (p.y - last.y) * k / n }, 0.9);
+    }
+    pointers.set(e.pointerId, p);
+  });
+
+  const endPointer = (e) => pointers.delete(e.pointerId);
+  stage.addEventListener('pointerup', endPointer);
+  stage.addEventListener('pointercancel', endPointer);
+
+  // ピンチで拡大・ダブルタップで拡大をふせぐ
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+  document.addEventListener('dblclick', (e) => e.preventDefault());
+
+  // ---------- はじける ----------
+  function pop(i) {
+    const b = bubbles[i];
+    if (b.popped) return;
+    b.popped = true;
+    remaining--;
+    countEl.textContent = remaining;
+
+    const m = Math.min(REF_W, refH);
+    Sound.playNote(b.note, Math.min(1, b.r / (m * 0.14)));
+
+    b.el.classList.add('popping');
+    setTimeout(() => b.el.remove(), 320);
+    clearCover(i);
+    sparks(b);
+    if (Math.random() < MOVE_CHANCE) movePiece(b);
+
+    if (remaining <= 0) {
+      finished = true;
+      pointers.clear();
+      setTimeout(complete, 500);
+    }
+  }
+
+  function sparks(b) {
+    const cx = b.x * scale, cy = b.y * scale, R = b.r * scale;
+    const count = 5;
+    for (let k = 0; k < count; k++) {
+      const s = document.createElement('div');
+      s.className = 'spark';
+      s.textContent = SPARKS[Math.floor(Math.random() * SPARKS.length)];
+      const a = (Math.PI * 2 * k) / count + Math.random() * 0.6;
+      const dist = R * (1.1 + Math.random() * 0.8);
+      s.style.left = cx + 'px';
+      s.style.top = cy + 'px';
+      s.style.setProperty('--s', Math.max(14, R * 0.45) + 'px');
+      s.style.setProperty('--dx', Math.cos(a) * dist + 'px');
+      s.style.setProperty('--dy', Math.sin(a) * dist + 'px');
+      s.style.setProperty('--rot', (Math.random() * 360 - 180) + 'deg');
+      s.addEventListener('animationend', () => s.remove());
+      fxEl.appendChild(s);
+    }
+  }
+
+  // 写真の一部を切りぬいて、くるっと回したり跳ねさせたりする
+  function movePiece(b) {
+    const img = current.img;
+    const d = b.r * 2 * scale;
+    const size = Math.max(2, Math.round(d * dpr));
+    const c = document.createElement('canvas');
+    c.width = c.height = size;
+    c.className = 'piece ' + MOVES[Math.floor(Math.random() * MOVES.length)];
+    c.style.left = (b.x - b.r) * scale + 'px';
+    c.style.top = (b.y - b.r) * scale + 'px';
+    c.style.width = c.style.height = d + 'px';
+    const ctx = c.getContext('2d');
+    ctx.beginPath();
+    ctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2);
+    ctx.clip();
+    const kx = img.naturalWidth / REF_W, ky = img.naturalHeight / refH;
+    try {
+      ctx.drawImage(img, (b.x - b.r) * kx, (b.y - b.r) * ky, b.r * 2 * kx, b.r * 2 * ky, 0, 0, size, size);
+    } catch (e) { return; }
+    c.addEventListener('animationend', () => c.remove());
+    fxEl.appendChild(c);
+  }
+
+  // ---------- かんせい！ ----------
+  function complete() {
+    celebrate.classList.remove('hidden');
+    celebrateButtons.classList.remove('show');
+    Sound.fanfare();
+    const start = performance.now();
+    let last = 0;
+    const tick = (t) => {
+      const elapsed = t - start;
+      // さいしょはたくさん、あとはゆっくり降らせつづける
+      const interval = elapsed < 6000 ? 110 : 450;
+      if (t - last > interval) {
+        last = t;
+        spawnDrop(elapsed < 6000 ? 0.28 : 0.2);
+      }
+      rainTimer = requestAnimationFrame(tick);
+    };
+    rainTimer = requestAnimationFrame(tick);
+    setTimeout(() => celebrateButtons.classList.add('show'), 2200);
+  }
+
+  function spawnDrop(photoChance) {
+    const el = document.createElement('div');
+    const inner = document.createElement('div');
+    inner.className = 'inner';
+    el.appendChild(inner);
+    const vw = window.innerWidth;
+    const isPhoto = Math.random() < photoChance;
+    let size;
+    if (isPhoto) {
+      el.className = 'drop photo-drop';
+      size = 90 + Math.random() * 90;
+      const img = document.createElement('img');
+      img.src = current.url;
+      inner.appendChild(img);
+    } else {
+      el.className = 'drop emoji';
+      size = 34 + Math.random() * 46;
+      inner.textContent = RAIN_EMOJI[Math.floor(Math.random() * RAIN_EMOJI.length)];
+    }
+    el.style.setProperty('--size', size + 'px');
+    el.style.left = (Math.random() * (vw + 40) - 60) + 'px';
+    el.style.setProperty('--dur', (isPhoto ? 5 + Math.random() * 3 : 3.5 + Math.random() * 3.5) + 's');
+    el.style.setProperty('--sway', (1 + Math.random() * 1.5) + 's');
+    const r0 = Math.random() * 60 - 30;
+    el.style.setProperty('--r0', r0 + 'deg');
+    el.style.setProperty('--r1', (r0 + (Math.random() * 240 - 120)) + 'deg');
+    el.addEventListener('animationend', (e) => { if (e.target === el) el.remove(); });
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (el.classList.contains('caught')) return;
+      el.classList.add('caught');
+      Sound.twinkle();
+      setTimeout(() => el.remove(), 500);
+    });
+    rain.appendChild(el);
+  }
+
+  function stopCelebrate() {
+    if (rainTimer) cancelAnimationFrame(rainTimer);
+    rainTimer = null;
+    celebrate.classList.add('hidden');
+    celebrateButtons.classList.remove('show');
+    rain.textContent = '';
+  }
+
+  $('btn-again').addEventListener('click', () => { Sound.playNote(0, 0.5); newRound(); });
+  $('btn-other').addEventListener('click', () => { Sound.playNote(4, 0.5); goHome(); });
+  $('btn-home').addEventListener('click', goHome);
+
+  function goHome() {
+    stopCelebrate();
+    finished = true;
+    show(screenSelect);
+  }
+
+  // ---------- 起動 ----------
+  renderGallery();
+
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+
+  // テスト用
+  self.__puchi = { pop: (i) => pop(i), get bubbles() { return bubbles; } };
+})();
