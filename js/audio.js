@@ -3,8 +3,13 @@
   let ctx = null;
   let master = null;
 
-  // ド レ ミ ファ ソ ラ シ ド
-  const NOTE_FREQ = [261.63, 293.66, 329.63, 349.23, 392.0, 440.0, 493.88, 523.25];
+  // 白鍵の番号（ド(C4)=0, レ=1 … ド(C5)=7, レ(D5)=8 …）→ 周波数
+  const SEMI = [0, 2, 4, 5, 7, 9, 11];
+  function noteFreq(index) {
+    const oct = Math.floor(index / 7);
+    const semi = SEMI[((index % 7) + 7) % 7] + oct * 12;
+    return 261.63 * Math.pow(2, semi / 12);
+  }
 
   // 無音のWAV（iPadOS 16以前で、マナーモードでもWeb Audioを鳴らすための裏ワザ用）
   function silentWavUrl() {
@@ -138,15 +143,20 @@
     src.start(t);
   }
 
-  function playNote(index, size) {
+  // durSec を指定すると、その長さでひびかせる（曲の自動演奏用。ぷちっという音なし）
+  function playNote(index, size, durSec) {
     unlock();
     if (!ctx) return;
+    if (durSec) {
+      tone(noteFreq(index), 0.005, Math.max(0.3, durSec * 1.1), 0.35, 'triangle');
+      return;
+    }
     // size: 0（いちばん小さい）〜 1（いちばん大きい）
     // 大きいぷちぷちは大きな音で長くひびく、小さいぷちぷちは小さな音で短く
     const t = Math.max(0, Math.min(1, size === undefined ? 0.5 : size));
     const vol = 0.2 * Math.pow(0.6 / 0.2, t);   // 0.2 〜 0.6（耳で感じる大きさが均等に変わるように）
     popNoise(0, 0.25 + 0.45 * t);
-    tone(NOTE_FREQ[index % 8], 0.005, 0.6 + 0.8 * t, vol, 'triangle');
+    tone(noteFreq(index), 0.005, 0.6 + 0.8 * t, vol, 'triangle');
   }
 
   // ラッパっぽい音

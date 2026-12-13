@@ -3,7 +3,7 @@ importScripts('js/version.js');
 const CACHE = 'puchipuchi-' + self.APP_VERSION;
 const FILES = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
-  'js/version.js', 'js/samples.js', 'js/audio.js', 'js/storage.js', 'js/app.js',
+  'js/version.js', 'js/samples.js', 'js/songs.js', 'js/audio.js', 'js/storage.js', 'js/app.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 self.addEventListener('install', (e) => {

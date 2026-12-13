@@ -23,7 +23,14 @@
     </h1>
     <p class="subtitle">しゃしんを えらんでね</p>
 
-    <div class="level-row" role="radiogroup" aria-label="ぷちぷちの かず">
+    <div class="mode-row" role="radiogroup" aria-label="モード">
+      <button class="mode" data-mode="free">🫧 ぷちぷち</button>
+      <button class="mode" data-mode="music">🎵 おんがく</button>
+    </div>
+
+    <div id="song-row" class="song-row" role="radiogroup" aria-label="きょく"></div>
+
+    <div id="level-row" class="level-row" role="radiogroup" aria-label="ぷちぷちの かず">
       <button class="level" data-level="0">すこし</button>
       <button class="level selected" data-level="1">ふつう</button>
       <button class="level" data-level="2">いっぱい</button>
@@ -89,6 +96,11 @@
         <div id="fx" class="fx"></div>
       </div>
     </div>
+    <!-- おんがくモード: 画面の下の楽譜 -->
+    <div id="score" class="score">
+      <div id="score-title" class="score-title"></div>
+      <div id="score-track" class="score-track"></div>
+    </div>
   </section>
 
   <!-- かんせい！ -->
@@ -106,6 +118,7 @@
 
   <script src="js/version.js"></script>
   <script src="js/samples.js"></script>
+  <script src="js/songs.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/storage.js"></script>
   <script src="js/app.js"></script>

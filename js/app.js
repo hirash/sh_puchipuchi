@@ -14,6 +14,12 @@
     { label: 'シ', c: '#a66bff', d: '#7f43e0', pale: '#e8dcff' },
     { label: 'ド', c: '#ff7ac0', d: '#e04d9b', pale: '#ffd9ee' },
   ];
+  // 白鍵の番号（ド(C4)=0 … ド(C5)=7, レ(D5)=8 …）→ 色・ラベル。高いオクターブは「high」（上に・）
+  function noteInfo(i) {
+    if (i >= 0 && i <= 7) return NOTES[i];
+    if (i > 7) return Object.assign({ high: true }, NOTES[((i - 7) % 7) || 7]);
+    return Object.assign({ low: true }, NOTES[((i % 7) + 7) % 7]);
+  }
   // ぷちぷちの大きさ（数の少なさ）: すこし / ふつう / いっぱい
   const LEVEL_SCALE = [1.45, 1.0, 0.74];
   // はじけた時に写真の一部がうごく確率
@@ -44,7 +50,16 @@
   $('version').textContent = 'ver ' + self.APP_VERSION + ' (' + self.APP_BUILD_DATE + ')';
 
   // ---------- 状態 ----------
-  let level = 1;
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('puchi-' + k); return v === null ? d : v; } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('puchi-' + k, v); } catch (e) { /* noop */ } },
+  };
+  let level = Number(store.get('level', 1));
+  let mode = store.get('mode', 'free');          // 'free' | 'music'
+  let songId = store.get('song', SONGS[0].id);
+  let song = null;          // おんがくモードで遊んでいる曲
+  let seqPos = 0;           // 曲の なんばんめの音まで おしたか
+  let songTimers = [];
   let current = null;        // { url, img }
   let bubbles = [];          // { x, y, r, note, popped, el }
   let remaining = 0;
@@ -66,13 +81,67 @@
   }
 
   // ---------- 写真えらび ----------
+  const levelRow = $('level-row');
+  const songRow = $('song-row');
+
+  function refreshTitleUi() {
+    document.querySelectorAll('.level').forEach((b) => b.classList.toggle('selected', Number(b.dataset.level) === level));
+    document.querySelectorAll('.mode').forEach((b) => b.classList.toggle('selected', b.dataset.mode === mode));
+    document.querySelectorAll('.song').forEach((b) => b.classList.toggle('selected', b.dataset.song === songId));
+    levelRow.classList.toggle('hidden', mode === 'music');
+    songRow.classList.toggle('hidden', mode !== 'music');
+  }
+
   document.querySelectorAll('.level').forEach((btn) => {
     btn.addEventListener('click', () => {
-      Sound.playNote(Number(btn.dataset.level) * 2, 0.5);
       level = Number(btn.dataset.level);
-      document.querySelectorAll('.level').forEach((b) => b.classList.toggle('selected', b === btn));
+      store.set('level', level);
+      Sound.playNote(level * 2, 0.5);
+      refreshTitleUi();
     });
   });
+
+  document.querySelectorAll('.mode').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      mode = btn.dataset.mode;
+      store.set('mode', mode);
+      Sound.playNote(mode === 'music' ? 4 : 0, 0.5);
+      refreshTitleUi();
+    });
+  });
+
+  // 曲えらびボタン（えらぶと はじめの ところを すこし ながす）
+  let previewTimers = [];
+  for (const sg of SONGS) {
+    const b = document.createElement('button');
+    b.className = 'song';
+    b.dataset.song = sg.id;
+    b.textContent = sg.name;
+    b.addEventListener('click', () => {
+      songId = sg.id;
+      store.set('song', songId);
+      refreshTitleUi();
+      previewTimers.forEach(clearTimeout);
+      previewTimers = scheduleSong(sg, 0, 6);
+    });
+    songRow.appendChild(b);
+  }
+  if (!SONGS.some((x) => x.id === songId)) songId = SONGS[0].id;
+  refreshTitleUi();
+
+  // 曲をならす（maxNotes を指定すると はじめの なんこかだけ）。タイマーの配列をかえす
+  function scheduleSong(sg, delayMs, maxNotes) {
+    const beat = 60 / sg.bpm;
+    const timers = [];
+    let t = delayMs / 1000;
+    const notes = maxNotes ? sg.notes.slice(0, maxNotes) : sg.notes;
+    for (const n of notes) {
+      const at = t;
+      timers.push(setTimeout(() => Sound.playNote(n.idx, 0.6, n.beats * beat), at * 1000));
+      t += n.beats * beat;
+    }
+    return timers;
+  }
 
   function makeThumb(url, name) {
     const el = document.createElement('button');
@@ -271,7 +340,19 @@
     finished = false;
     const aspect = current.img.naturalWidth / current.img.naturalHeight;
     refH = REF_W / aspect;
-    bubbles = generateBubbles(REF_W, refH, LEVEL_SCALE[level]);
+    const isMusic = mode === 'music';
+    song = isMusic ? (SONGS.find((x) => x.id === songId) || SONGS[0]) : null;
+    seqPos = 0;
+    if (isMusic) {
+      // 曲の音の数だけ ぷちぷちを作り、音を ばらばらに わりあてる
+      bubbles = generateBubblesCount(REF_W, refH, song.notes.length);
+      const pool = shuffle(song.notes.map((n) => n.idx));
+      bubbles.forEach((b, i) => { b.note = pool[i]; });
+    } else {
+      bubbles = generateBubbles(REF_W, refH, LEVEL_SCALE[level]);
+    }
+    screenGame.classList.toggle('music', isMusic);
+    bubblesEl.classList.toggle('music', isMusic);
     grid = buildGrid(REF_W, refH, bubbles);
     remaining = bubbles.length;
     minR = Math.min(...bubbles.map((b) => b.r));
@@ -283,15 +364,95 @@
     for (const b of bubbles) {
       const el = document.createElement('div');
       el.className = 'bubble';
-      const n = NOTES[b.note];
+      const n = noteInfo(b.note);
       el.style.setProperty('--c', n.c);
       el.style.setProperty('--d', n.d);
       el.style.setProperty('--delay', (-Math.random() * 2.6).toFixed(2) + 's');
       el.textContent = n.label;
+      if (n.high) el.classList.add('high');
       b.el = el;
       bubblesEl.appendChild(el);
     }
     layout();
+    if (isMusic) { buildScore(); updateMusicUi(); }
+  }
+
+  function shuffle(a) {
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  // ちょうど n こ の ぷちぷちを作る（大きさを かえながら ためす）
+  function generateBubblesCount(W, H, n) {
+    let k = 1.6, list = [];
+    for (let t = 0; t < 20; t++) {
+      list = generateBubbles(W, H, k);
+      if (list.length >= n) break;
+      k *= 0.9;
+    }
+    // 大きい順に n こ のこす（へらした分のすき間は、となりの ぷちぷちが かくす）
+    return list.sort((a, b) => b.r - a.r).slice(0, n);
+  }
+
+  // ---------- おんがくモード: 画面の下の楽譜 ----------
+  const scoreTrack = $('score-track');
+  const scoreTitle = $('score-title');
+  let scoreEls = [];
+  let scoreXs = [];
+
+  function buildScore() {
+    scoreTrack.textContent = '';
+    scoreTitle.textContent = '🎵 ' + song.name;
+    const idxs = song.notes.map((n) => n.idx);
+    const lo = Math.min(...idxs), hi = Math.max(...idxs);
+    const H = 100, D = 34;
+    let x = 16;
+    scoreEls = [];
+    scoreXs = [];
+    song.notes.forEach((n, i) => {
+      if (n.phraseStart && i > 0) x += 22;
+      const info = noteInfo(n.idx);
+      const el = document.createElement('div');
+      el.className = 'score-note' + (info.high ? ' high' : '');
+      el.style.setProperty('--c', info.c);
+      el.style.setProperty('--d', info.d);
+      el.textContent = info.label;
+      el.style.left = x + 'px';
+      // 高い音ほど上に
+      const y = hi === lo ? (H - D) / 2 : (1 - (n.idx - lo) / (hi - lo)) * (H - D - 8) + 4;
+      el.style.top = y + 'px';
+      el.addEventListener('pointerdown', (e) => { e.preventDefault(); Sound.playNote(n.idx, 0.4); });
+      scoreTrack.appendChild(el);
+      scoreEls.push(el);
+      scoreXs.push(x);
+      x += 30 + 12 * Math.min(n.beats, 2);
+    });
+  }
+
+  function updateMusicUi() {
+    if (!song) return;
+    scoreEls.forEach((el, i) => {
+      el.classList.toggle('done', i < seqPos);
+      el.classList.toggle('current', i === seqPos);
+    });
+    // いまの音が 左から 3わりくらいの ところに くるように ずらす
+    const w = scoreTrack.parentElement.clientWidth;
+    const cx = scoreXs[Math.min(seqPos, scoreXs.length - 1)] || 0;
+    scoreTrack.style.transform = `translateX(${Math.min(0, w * 0.3 - cx)}px)`;
+    const need = seqPos < song.notes.length ? song.notes[seqPos].idx : null;
+    for (const b of bubbles) b.el.classList.toggle('next', !b.popped && b.note === need);
+  }
+
+  // ちがう ぷちぷちを おしたとき: ぷるぷる ふるえて 小さく なる
+  function wrongBubble(b) {
+    Sound.playNote(b.note, 0);
+    b.el.classList.remove('nope');
+    void b.el.offsetWidth;
+    b.el.classList.add('nope');
+    setTimeout(() => b.el.classList.remove('nope'), 420);
   }
 
   // ぷちぷちを重ならないように並べる（大きい順）
@@ -380,7 +541,7 @@
       s.left = (b.x - b.r) * scale + 'px';
       s.top = (b.y - b.r) * scale + 'px';
       s.width = s.height = d + 'px';
-      s.fontSize = Math.max(12, d * (NOTES[b.note].label.length > 1 ? 0.3 : 0.4)) + 'px';
+      s.fontSize = Math.max(12, d * (noteInfo(b.note).label.length > 1 ? 0.3 : 0.4)) + 'px';
     }
 
     dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -404,7 +565,7 @@
     for (let i = 0; i < bubbles.length; i++) {
       const b = bubbles[i];
       if (b.popped) continue;
-      ctx.fillStyle = NOTES[b.note].pale;
+      ctx.fillStyle = noteInfo(b.note).pale;
       for (const idx of grid.byBubble[i]) {
         const [x, y, w, h] = cellRect(idx);
         ctx.fillRect(x, y, w, h);
@@ -423,7 +584,7 @@
   let resizeTimer = null;
   window.addEventListener('resize', () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { if (screenGame.classList.contains('active')) layout(); }, 120);
+    resizeTimer = setTimeout(() => { if (screenGame.classList.contains('active')) { layout(); if (song) updateMusicUi(); } }, 120);
   });
 
   // ---------- タッチ ----------
@@ -434,12 +595,19 @@
     return { x: (e.clientX - rect.left) / scale, y: (e.clientY - rect.top) / scale };
   }
 
-  function hitAt(p, slack) {
+  function hitAt(p, slack, isDown) {
     for (let i = 0; i < bubbles.length; i++) {
       const b = bubbles[i];
       if (b.popped) continue;
       const dx = b.x - p.x, dy = b.y - p.y, rr = b.r * slack;
-      if (dx * dx + dy * dy <= rr * rr) pop(i);
+      if (dx * dx + dy * dy > rr * rr) continue;
+      if (song) {
+        // おんがくモード: つぎの音と おなじ ぷちぷちだけ はじける
+        if (seqPos < song.notes.length && b.note === song.notes[seqPos].idx) pop(i);
+        else if (isDown) wrongBubble(b);
+      } else {
+        pop(i);
+      }
     }
   }
 
@@ -450,7 +618,7 @@
     try { stage.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
     const p = toRef(e);
     pointers.set(e.pointerId, p);
-    hitAt(p, 1.08);
+    hitAt(p, 1.08, true);
   });
 
   stage.addEventListener('pointermove', (e) => {
@@ -491,6 +659,7 @@
     clearCover(i);
     sparks(b);
     if (Math.random() < MOVE_CHANCE) movePiece(b);
+    if (song) { seqPos++; updateMusicUi(); }
 
     if (remaining <= 0) {
       finished = true;
@@ -550,6 +719,8 @@
     celebrateButtons.classList.remove('show');
     bigPhotoImg.src = current.url;
     Sound.fanfare();
+    // おんがくモード: ファンファーレのあと、曲を さいごまで 自動で えんそう
+    if (song) songTimers = scheduleSong(song, 2400);
     const start = performance.now();
     let last = 0;
     const tick = (t) => {
@@ -611,6 +782,8 @@
     if (rainTimer) cancelAnimationFrame(rainTimer);
     rainTimer = null;
     clearTimeout(finalTimer);
+    songTimers.forEach(clearTimeout);
+    songTimers = [];
     celebrate.classList.add('hidden');
     celebrate.classList.remove('final');
     celebrateButtons.classList.remove('show');
