@@ -625,14 +625,83 @@
     stopCelebrate();
     finished = true;
     show(screenSelect);
+    applyUpdateIfIdle();
   }
 
   // ---------- 起動 ----------
   renderGallery();
 
+  // ---------- 更新（ホーム画面から開いたアプリでも新しい版にする） ----------
+  let swReg = null;
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+      .then((r) => { swReg = r; })
+      .catch(() => {});
   }
+
+  let pendingVersion = null; // 新しい版が見つかったら入る
+
+  async function fetchLatestVersion() {
+    const res = await fetch('js/version.js?t=' + Date.now(), { cache: 'no-store' });
+    const text = await res.text();
+    const m = text.match(/APP_VERSION\s*=\s*'([^']+)'/);
+    return m ? m[1] : null;
+  }
+
+  // キャッシュを全部消して読みなおす
+  async function hardReload() {
+    try {
+      if (self.caches) for (const k of await caches.keys()) await caches.delete(k);
+      if (swReg) await swReg.update();
+    } catch (e) { /* noop */ }
+    location.reload();
+  }
+
+  // ゲーム中でなければ、新しい版に自動で切り替える（同じ版への自動切り替えは1回だけ）
+  function applyUpdateIfIdle() {
+    if (!pendingVersion || screenGame.classList.contains('active')) return;
+    const key = 'puchi-reloaded-for';
+    try {
+      if (sessionStorage.getItem(key) === pendingVersion) return;
+      sessionStorage.setItem(key, pendingVersion);
+    } catch (e) { /* noop */ }
+    hardReload();
+  }
+
+  async function checkForUpdate() {
+    try {
+      if (swReg) swReg.update().catch(() => {});
+      const latest = await fetchLatestVersion();
+      if (latest && latest !== self.APP_VERSION) {
+        pendingVersion = latest;
+        applyUpdateIfIdle();
+      }
+      return latest;
+    } catch (e) {
+      return null; // オフラインなど
+    }
+  }
+
+  const updateStatus = $('update-status');
+  $('btn-update').addEventListener('click', async () => {
+    updateStatus.textContent = 'しらべています…';
+    const latest = await checkForUpdate();
+    if (!latest) {
+      updateStatus.textContent = 'しらべられませんでした（インターネットに つながっているか かくにんしてね）';
+    } else if (latest === self.APP_VERSION) {
+      updateStatus.textContent = `さいしんです（ver ${latest}）。もういちど よみこみます…`;
+      setTimeout(hardReload, 800);
+    } else {
+      updateStatus.textContent = `ver ${latest} に こうしんします…`;
+      setTimeout(hardReload, 800);
+    }
+  });
+
+  // アプリを開いたとき・ほかのアプリから戻ってきたときに、新しい版がないかしらべる
+  checkForUpdate();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') checkForUpdate();
+  });
 
   // テスト用
   self.__puchi = { pop: (i) => pop(i), get bubbles() { return bubbles; } };
